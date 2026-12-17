@@ -13,7 +13,7 @@ async function fetchX(url, options = {}) {
   const { data } = await axios.get(apiUrl, {
     timeout: 12000,
     headers: {
-      'User-Agent': 'FamilyMediaBot/2.0',
+      'User-Agent': 'FamilyMediaBot/2.1',
     },
   });
 

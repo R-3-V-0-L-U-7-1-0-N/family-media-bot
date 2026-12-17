@@ -93,7 +93,6 @@ function extractMediaCandidates(payload, quality = 'hd') {
       const label = String(v.quality || v.label || '').toLowerCase();
       let score = 0;
 
-      // تفضيل الروابط غير googlevideo لأنها مش مقفولة بالـ IP
       if (!isGooglevideoUrl(v.url)) score += 100;
       if (/no_watermark|nowatermark/i.test(label)) score += 20;
 

@@ -29,7 +29,6 @@ const bot = new Telegraf(BOT_TOKEN, {
 const MAX_TELEGRAM_BYTES = 49 * 1024 * 1024;
 const MAX_BATCH_URLS = 5;
 
-// كاش مؤقت في الرام لروابط الصوت عشان نلتزم بحد 64 بايت لأزرار تليجرام
 const audioCache = new Map();
 let audioCounter = 1;
 const awaitingWatchLater = new Set();
@@ -58,7 +57,7 @@ bot.use((ctx, next) => {
   return next();
 });
 
-// 2. الكيبورد السفلي الثابت (سهل جداً للأسرة)
+// 2. الكيبورد السفلي والقوائم التفاعلية
 function buildMainReplyKeyboard(userId) {
   const rows = [
     ['🌙 سهرة بليل', '⚙️ إعداداتي'],
@@ -147,15 +146,16 @@ function buildAdminTextAndKeyboard() {
   const uptimeMin = Math.floor(process.uptime() / 60);
 
   let text =
-    `📊 *لوحة تحكم الأدمن*\n\n` +
+    `📊 *لوحة تحكم الأدمن (v2.1)*\n\n` +
     `• *الوضع:* ${mode} (شغال منذ ${uptimeMin} دقيقة)\n` +
     `• *المسموح لهم:* ${ALLOWED_USERS.size} مستخدمين\n` +
     `• *إجمالي التحميلات الناجحة:* ${stats.totalDownloads}\n` +
     `• *المحاولات الفاشلة:* ${stats.failedDownloads}\n` +
     `• *التوزيع:* TikTok (${stats.byPlatform.tiktok}) | IG (${stats.byPlatform.instagram}) | YT (${stats.byPlatform.youtube}) | FB (${stats.byPlatform.facebook}) | X (${stats.byPlatform.x})\n\n` +
     `*حالة المزودين:*\n` +
-    `• TikWM (TikTok): مفعل\n` +
-    `• FxTwitter (X): مفعل\n` +
+    `• YouTube-Direct: مفعل (مجاني)\n` +
+    `• TikWM (TikTok): مفعل (مجاني)\n` +
+    `• FxTwitter (X): مفعل (مجاني)\n` +
     `• RapidAPI-1: ${r1 ? 'مفعل' : 'غير مضبوط'}\n` +
     `• RapidAPI-2 (الاحتياطي): ${r2 ? 'مفعل' : 'غير مضبوط'}`;
 
@@ -350,7 +350,6 @@ bot.action('wl:download_all', async (ctx) => {
   }
 });
 
-// زر استخراج الصوت تحت الفيديو
 bot.action(/^audio:(\d+)$/, async (ctx) => {
   const item = audioCache.get(ctx.match[1]);
   if (!item) {
@@ -386,7 +385,6 @@ bot.action(/^audio:(\d+)$/, async (ctx) => {
   }
 });
 
-// زر حذف الفيديو بضغطة واحدة
 bot.action('msg:delete', async (ctx) => {
   await ctx.answerCbQuery('تم الحذف');
   await ctx.deleteMessage().catch(() => {});
@@ -454,23 +452,17 @@ async function processSingleUrl(ctx, targetUrl, opts = {}) {
     console.error('Download failed:', err.message);
     store.recordFailure(err.message);
 
-    const isYtIpLock = /googlevideo\.com/i.test(err.message) && /403/.test(err.message);
-    const userMsg = isYtIpLock
-      ? 'معلش، يوتيوب رفض التحميل المباشر من السيرفر حالياً (حماية 403). جرّب تيك توك أو إنستجرام أو أضف مزود يوتيوب احتياطي.'
-      : 'معلش، الفيديو ده مش متاح للتحميل حالياً أو الرابط غير مدعوم.';
-
-    await ctx.reply(userMsg).catch(() => {});
+    await ctx
+      .reply('معلش، الفيديو ده مش متاح للتحميل حالياً أو الرابط غير مدعوم.')
+      .catch(() => {});
 
     if (ADMIN_ID) {
       const sender = ctx.from.first_name || ctx.from.id;
-      const hint = isYtIpLock
-        ? '\n💡 ملحوظة: رابط googlevideo مقفول على IP سيرفر RapidAPI-1. أضف مزود احتياطي في RAPIDAPI_2 يرجّع رابط Proxy.'
-        : '';
       const alertText =
         `⚠️ فشل تحميل فيديو\n` +
         `المستخدم: ${sender} (${ctx.from.id})\n` +
         `الرابط: ${targetUrl}\n` +
-        `السبب: ${err.message}${hint}`;
+        `السبب: ${err.message}`;
       await bot.telegram.sendMessage(ADMIN_ID, alertText).catch(() => {});
     }
     return false;
@@ -522,14 +514,33 @@ function getHostLabel(u) {
   }
 }
 
-// 8. الإرسال الذكي: يجرب كل الروابط المرشحة بـ Headers مناسبة، ويرمي الخطأ بوضوح لو فشل عشان الـ Router يحوّل للمزود التاني
+async function uploadBufferWithRetry(ctx, buffer, extra) {
+  const media = { source: buffer, filename: 'video.mp4' };
+  try {
+    await ctx.replyWithVideo(media, extra);
+  } catch (uploadErr) {
+    if (/socket hang up|ECONNRESET|ETIMEDOUT/i.test(String(uploadErr.message || ''))) {
+      await new Promise((r) => setTimeout(r, 1500));
+      await ctx.replyWithVideo(media, extra);
+    } else {
+      throw uploadErr;
+    }
+  }
+}
+
+// 8. الإرسال الذكي: لو المحرك رجّع Buffer جاهز (زي YouTube-Direct) يرفعه فوراً، وإلا يجرب الروابط
 async function sendVideoReliably(ctx, result, originalUrl, prefs) {
-  const { candidates, caption, audioUrl, platform } = result;
+  const { buffer, candidates = [], caption, audioUrl, platform } = result;
   const extra = {
     caption: prefs.showCaption && caption ? caption : undefined,
     supports_streaming: true,
     ...buildVideoActionBar(originalUrl, audioUrl, caption),
   };
+
+  if (buffer && Buffer.isBuffer(buffer)) {
+    await uploadBufferWithRetry(ctx, buffer, extra);
+    return;
+  }
 
   const candidateErrors = [];
 
@@ -559,23 +570,13 @@ async function sendVideoReliably(ctx, result, originalUrl, prefs) {
         throw new Error(`Host (${host}) returned HTML instead of MP4`);
       }
 
-      const buffer = Buffer.from(response.data);
-      if (buffer.length > MAX_TELEGRAM_BYTES) {
+      const downloadedBuffer = Buffer.from(response.data);
+      if (downloadedBuffer.length > MAX_TELEGRAM_BYTES) {
         await sendTooLargeFallback(ctx, videoUrl);
         return;
       }
 
-      const media = { source: buffer, filename: 'video.mp4' };
-      try {
-        await ctx.replyWithVideo(media, extra);
-      } catch (uploadErr) {
-        if (/socket hang up|ECONNRESET|ETIMEDOUT/i.test(String(uploadErr.message || ''))) {
-          await new Promise((r) => setTimeout(r, 1500));
-          await ctx.replyWithVideo(media, extra);
-        } else {
-          throw uploadErr;
-        }
-      }
+      await uploadBufferWithRetry(ctx, downloadedBuffer, extra);
       return;
     } catch (err) {
       const msg = String(err.message || '');
@@ -598,7 +599,7 @@ async function sendTooLargeFallback(ctx, videoUrl) {
   );
 }
 
-// 9. تسجيل قائمة أوامر تليجرام الرسمية (زر Menu جنب خانة الكتابة)
+// 9. تسجيل قائمة أوامر تليجرام الرسمية (زر Menu)
 async function registerBotMenu() {
   try {
     await bot.telegram.setMyCommands([
@@ -613,7 +614,7 @@ async function registerBotMenu() {
   }
 }
 
-// 10. إعداد Express (Webhook على Render أو Polling على الجهاز)
+// 10. إعداد Express (Webhook على Render أو Polling محلياً)
 const app = express();
 app.use(express.json());
 
@@ -662,7 +663,7 @@ if (WEBHOOK_URL) {
   bot.launch({ dropPendingUpdates: true }).then(async () => {
     isPolling = true;
     await registerBotMenu();
-    console.log('Bot started in local Polling mode (v2.0)');
+    console.log('Bot started in local Polling mode (v2.1)');
   });
 }
 

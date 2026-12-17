@@ -1,5 +1,6 @@
 const { fetchTikTok } = require('./providers/tikwm');
 const { fetchX } = require('./providers/fxtwitter');
+const { fetchYouTube } = require('./providers/youtube');
 const { fetchFromRapidAPI } = require('./providers/rapidapi');
 
 function detectPlatform(url) {
@@ -50,11 +51,12 @@ function getProviderChain(url, options = {}) {
       { name: 'RapidAPI-1', fn: rapid1 },
       { name: 'RapidAPI-2', fn: rapid2 },
     ],
-    instagram: [
+    youtube: [
+      { name: 'YouTube-Direct', fn: () => fetchYouTube(url, options) },
       { name: 'RapidAPI-1', fn: rapid1 },
       { name: 'RapidAPI-2', fn: rapid2 },
     ],
-    youtube: [
+    instagram: [
       { name: 'RapidAPI-1', fn: rapid1 },
       { name: 'RapidAPI-2', fn: rapid2 },
     ],
@@ -74,7 +76,6 @@ function getProviderChain(url, options = {}) {
   };
 }
 
-// سلسلة بدائل ذكية: لو مزود جاب رابط وفشل تحميله بـ 403، بتجرب المزود اللي بعده تلقائياً
 async function resolveAndDeliver(url, options, deliverFn) {
   const { platform, chain } = getProviderChain(url, options);
   const errors = [];
@@ -82,8 +83,11 @@ async function resolveAndDeliver(url, options, deliverFn) {
   for (const provider of chain) {
     try {
       const result = await provider.fn();
-      if (!result || !result.candidates || result.candidates.length === 0) {
-        throw new Error('No candidate URLs returned');
+      const hasMedia = Boolean(
+        result && (Buffer.isBuffer(result.buffer) || (result.candidates && result.candidates.length > 0))
+      );
+      if (!hasMedia) {
+        throw new Error('No playable media returned');
       }
       await deliverFn({ ...result, platform, usedProvider: provider.name });
       return { platform, usedProvider: provider.name };

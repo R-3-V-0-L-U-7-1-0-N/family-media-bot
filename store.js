@@ -5,9 +5,9 @@ const DATA_DIR = path.join(__dirname, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 
 const DEFAULT_PREFS = {
-  quality: 'hd',      // 'hd' | 'sd'
-  autoClean: false,   // مسح رسالة اللينك الأصلية بعد التحميل
-  showCaption: true,  // إظهار اسم صاحب الفيديو والعنوان
+  quality: 'hd',
+  autoClean: false,
+  showCaption: true,
 };
 
 let state = {

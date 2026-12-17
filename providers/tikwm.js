@@ -13,7 +13,7 @@ async function fetchTikTok(url, options = {}) {
     timeout: 12000,
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
-      'User-Agent': 'FamilyMediaBot/2.0',
+      'User-Agent': 'FamilyMediaBot/2.1',
     },
   });
 

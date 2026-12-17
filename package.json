@@ -1,7 +1,7 @@
 {
   "name": "family-media-bot",
-  "version": "2.0.0",
-  "description": "Private reliable Telegram Reels & Shorts downloader bot with interactive UI",
+  "version": "2.1.0",
+  "description": "Private reliable Telegram Reels & Shorts downloader bot with interactive UI and direct YouTube engine",
   "main": "index.js",
   "engines": {
     "node": ">=18.0.0"
@@ -10,6 +10,7 @@
     "start": "node index.js"
   },
   "dependencies": {
+    "@distube/ytdl-core": "^4.16.12",
     "axios": "^1.7.9",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
