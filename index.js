@@ -5,6 +5,7 @@ const axios = require('axios');
 const { Telegraf, Markup } = require('telegraf');
 const { resolveAndDeliver } = require('./router');
 const store = require('./store');
+const ytProvider = require('./providers/youtube');
 
 const BOT_TOKEN = (process.env.BOT_TOKEN || '').trim();
 const ADMIN_ID = process.env.ADMIN_ID ? Number(process.env.ADMIN_ID.trim()) : null;
@@ -32,6 +33,7 @@ const MAX_BATCH_URLS = 5;
 const audioCache = new Map();
 let audioCounter = 1;
 const awaitingWatchLater = new Set();
+const ytLoginFlow = new Map();
 
 function cacheAudio(audioUrl, title) {
   if (!audioUrl) return null;
@@ -146,7 +148,7 @@ function buildAdminTextAndKeyboard() {
   const uptimeMin = Math.floor(process.uptime() / 60);
 
   let text =
-    `📊 *لوحة تحكم الأدمن (v2.3)*\n\n` +
+    `📊 *لوحة تحكم الأدمن (v2.4)*\n\n` +
     `• *الوضع:* ${mode} (شغال منذ ${uptimeMin} دقيقة)\n` +
     `• *المسموح لهم:* ${ALLOWED_USERS.size} مستخدمين\n` +
     `• *إجمالي التحميلات الناجحة:* ${stats.totalDownloads}\n` +
@@ -154,7 +156,7 @@ function buildAdminTextAndKeyboard() {
     `• *التوزيع:* TikTok (${stats.byPlatform.tiktok}) | IG (${stats.byPlatform.instagram}) | YT (${stats.byPlatform.youtube}) | FB (${stats.byPlatform.facebook}) | X (${stats.byPlatform.x})\n\n` +
     `*حالة المزودين:*\n` +
     `• Cobalt (YouTube): ${process.env.COBALT_URL ? 'مفعل' : 'غير مضبوط'}
-• YouTube-Direct: مفعل (مجاني)\n` +
+• YouTube-Direct: ${ytProvider.getSessionInfo().hasEmail ? `محفوظ (${ytProvider.getSessionInfo().email})` : 'بدون بيانات دخول'}\n` +
     `• TikWM (TikTok): مفعل (مجاني)\n` +
     `• FxTwitter (X): مفعل (مجاني)\n` +
     `• RapidAPI-1: ${r1 ? 'مفعل' : 'غير مضبوط'}\n` +
@@ -166,7 +168,7 @@ function buildAdminTextAndKeyboard() {
   }
 
   const keyboard = Markup.inlineKeyboard([
-    [Markup.button.callback('🔄 تحديث الحالة', 'menu:admin')],
+    [Markup.button.callback('🔐 حفظ إيميل وباسورد يوتيوب', 'yt:login'), Markup.button.callback('🔄 تحديث الحالة', 'menu:admin')],
     [Markup.button.callback('⬅️ رجوع للقائمة', 'menu:home')],
   ]);
 
@@ -209,6 +211,26 @@ bot.command('settings', (ctx) => {
 
 bot.command('help', (ctx) => {
   return ctx.reply(getHelpText(), { parse_mode: 'Markdown' });
+});
+
+
+function startYtLoginPrompt(ctx) {
+  ytLoginFlow.set(ctx.from.id, { step: 'email' });
+  return ctx.reply(
+    '🔐 *ربط حساب يوتيوب للبوت*\n\nابعتلي الإيميل القديم اللي هتستخدمه دلوقتي في رسالة واحدة (مثال: `name@gmail.com`):',
+    { parse_mode: 'Markdown' }
+  );
+}
+
+bot.command('ytlogin', (ctx) => {
+  if (!isAdmin(ctx.from?.id)) return;
+  return startYtLoginPrompt(ctx);
+});
+
+bot.action('yt:login', async (ctx) => {
+  if (!isAdmin(ctx.from?.id)) return ctx.answerCbQuery('للأدمن فقط');
+  await ctx.answerCbQuery();
+  return startYtLoginPrompt(ctx);
 });
 
 bot.command('status', (ctx) => {
@@ -398,6 +420,37 @@ function extractUrls(text) {
 }
 
 bot.on('text', async (ctx) => {
+
+  // لو الأدمن بيسجّل إيميل وباسورد يوتيوب خطوة بخطوة
+  if (ytLoginFlow.has(ctx.from.id) && isAdmin(ctx.from.id)) {
+    const flow = ytLoginFlow.get(ctx.from.id);
+    const input = String(ctx.message.text || '').trim();
+
+    if (flow.step === 'email') {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input)) {
+        return ctx.reply('من فضلك ابعت إيميل صحيح (مثال: `example@gmail.com`).', {
+          parse_mode: 'Markdown',
+        });
+      }
+      ytLoginFlow.set(ctx.from.id, { step: 'password', email: input });
+      return ctx.reply(
+        `تمام، الإيميل: \`${input}\`\nابعتلي دلوقتي كلمة السر بتاعته عشان أحفظها وأربطها بالبوت:`,
+        { parse_mode: 'Markdown' }
+      );
+    }
+
+    if (flow.step === 'password') {
+      ytLoginFlow.delete(ctx.from.id);
+      // محاولة مسح رسالة الباسورد من الشات لحماية الحساب قدر الإمكان
+      await ctx.deleteMessage().catch(() => {});
+      ytProvider.saveSession({ email: flow.email, password: input });
+      return ctx.reply(
+        `✅ تم حفظ بيانات الحساب (\`${flow.email}\`) للجلسات القادمة تلقائياً.\nملاحظة: لو جوجل طلب تحقق إضافي أو حظر الدخول المباشر من السيرفر، هنحتاج كوكيز الجلسة من المتصفح.`,
+        { parse_mode: 'Markdown' }
+      );
+    }
+  }
+
   const urls = extractUrls(ctx.message.text);
   if (urls.length === 0) return;
 

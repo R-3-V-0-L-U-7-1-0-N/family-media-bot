@@ -1,7 +1,7 @@
 {
   "name": "family-media-bot",
-  "version": "2.3.0",
-  "description": "Private reliable Telegram Reels & Shorts downloader bot with Cobalt YouTube engine",
+  "version": "2.4.0",
+  "description": "Private reliable Telegram Reels & Shorts downloader bot with YouTube session credentials support",
   "main": "index.js",
   "engines": {
     "node": ">=18.0.0"
