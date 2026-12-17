@@ -1,6 +1,7 @@
 const { fetchTikTok } = require('./providers/tikwm');
 const { fetchX } = require('./providers/fxtwitter');
 const { fetchYouTube } = require('./providers/youtube');
+const { fetchFromCobalt } = require('./providers/cobalt');
 const { fetchFromRapidAPI } = require('./providers/rapidapi');
 
 function detectPlatform(url) {
@@ -16,6 +17,8 @@ function detectPlatform(url) {
 function getProviderChain(url, options = {}) {
   const platform = detectPlatform(url);
 
+  const cobalt = () => fetchFromCobalt(url, options);
+  const ytDirect = () => fetchYouTube(url, options);
   const rapid1 = () =>
     fetchFromRapidAPI(
       url,
@@ -52,12 +55,14 @@ function getProviderChain(url, options = {}) {
       { name: 'RapidAPI-2', fn: rapid2 },
     ],
     youtube: [
-      { name: 'YouTube-Direct', fn: () => fetchYouTube(url, options) },
+      { name: 'Cobalt', fn: cobalt },
+      { name: 'YouTube-Direct', fn: ytDirect },
       { name: 'RapidAPI-1', fn: rapid1 },
       { name: 'RapidAPI-2', fn: rapid2 },
     ],
     instagram: [
       { name: 'RapidAPI-1', fn: rapid1 },
+      { name: 'Cobalt', fn: cobalt },
       { name: 'RapidAPI-2', fn: rapid2 },
     ],
     facebook: [
@@ -66,6 +71,7 @@ function getProviderChain(url, options = {}) {
     ],
     other: [
       { name: 'RapidAPI-1', fn: rapid1 },
+      { name: 'Cobalt', fn: cobalt },
       { name: 'RapidAPI-2', fn: rapid2 },
     ],
   };
@@ -84,7 +90,8 @@ async function resolveAndDeliver(url, options, deliverFn) {
     try {
       const result = await provider.fn();
       const hasMedia = Boolean(
-        result && (Buffer.isBuffer(result.buffer) || (result.candidates && result.candidates.length > 0))
+        result &&
+          (Buffer.isBuffer(result.buffer) || (result.candidates && result.candidates.length > 0))
       );
       if (!hasMedia) {
         throw new Error('No playable media returned');

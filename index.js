@@ -146,14 +146,15 @@ function buildAdminTextAndKeyboard() {
   const uptimeMin = Math.floor(process.uptime() / 60);
 
   let text =
-    `📊 *لوحة تحكم الأدمن (v2.1)*\n\n` +
+    `📊 *لوحة تحكم الأدمن (v2.3)*\n\n` +
     `• *الوضع:* ${mode} (شغال منذ ${uptimeMin} دقيقة)\n` +
     `• *المسموح لهم:* ${ALLOWED_USERS.size} مستخدمين\n` +
     `• *إجمالي التحميلات الناجحة:* ${stats.totalDownloads}\n` +
     `• *المحاولات الفاشلة:* ${stats.failedDownloads}\n` +
     `• *التوزيع:* TikTok (${stats.byPlatform.tiktok}) | IG (${stats.byPlatform.instagram}) | YT (${stats.byPlatform.youtube}) | FB (${stats.byPlatform.facebook}) | X (${stats.byPlatform.x})\n\n` +
     `*حالة المزودين:*\n` +
-    `• YouTube-Direct: مفعل (مجاني)\n` +
+    `• Cobalt (YouTube): ${process.env.COBALT_URL ? 'مفعل' : 'غير مضبوط'}
+• YouTube-Direct: مفعل (مجاني)\n` +
     `• TikWM (TikTok): مفعل (مجاني)\n` +
     `• FxTwitter (X): مفعل (مجاني)\n` +
     `• RapidAPI-1: ${r1 ? 'مفعل' : 'غير مضبوط'}\n` +
