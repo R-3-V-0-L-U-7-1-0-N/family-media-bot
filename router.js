@@ -12,33 +12,41 @@ function detectPlatform(url) {
   return 'other';
 }
 
-async function resolveVideo(url) {
+function getProviderChain(url, options = {}) {
   const platform = detectPlatform(url);
 
   const rapid1 = () =>
-    fetchFromRapidAPI(url, {
-      name: 'RapidAPI-1',
-      host: process.env.RAPIDAPI_1_HOST,
-      endpoint: process.env.RAPIDAPI_1_URL,
-      method: process.env.RAPIDAPI_1_METHOD,
-    });
+    fetchFromRapidAPI(
+      url,
+      {
+        name: 'RapidAPI-1',
+        host: process.env.RAPIDAPI_1_HOST,
+        endpoint: process.env.RAPIDAPI_1_URL,
+        method: process.env.RAPIDAPI_1_METHOD,
+      },
+      options
+    );
 
   const rapid2 = () =>
-    fetchFromRapidAPI(url, {
-      name: 'RapidAPI-2',
-      host: process.env.RAPIDAPI_2_HOST,
-      endpoint: process.env.RAPIDAPI_2_URL,
-      method: process.env.RAPIDAPI_2_METHOD,
-    });
+    fetchFromRapidAPI(
+      url,
+      {
+        name: 'RapidAPI-2',
+        host: process.env.RAPIDAPI_2_HOST,
+        endpoint: process.env.RAPIDAPI_2_URL,
+        method: process.env.RAPIDAPI_2_METHOD,
+      },
+      options
+    );
 
   const chains = {
     tiktok: [
-      { name: 'TikWM', fn: () => fetchTikTok(url) },
+      { name: 'TikWM', fn: () => fetchTikTok(url, options) },
       { name: 'RapidAPI-1', fn: rapid1 },
       { name: 'RapidAPI-2', fn: rapid2 },
     ],
     x: [
-      { name: 'FxTwitter', fn: () => fetchX(url) },
+      { name: 'FxTwitter', fn: () => fetchX(url, options) },
       { name: 'RapidAPI-1', fn: rapid1 },
       { name: 'RapidAPI-2', fn: rapid2 },
     ],
@@ -60,21 +68,33 @@ async function resolveVideo(url) {
     ],
   };
 
-  const chain = chains[platform] || chains.other;
+  return {
+    platform,
+    chain: chains[platform] || chains.other,
+  };
+}
+
+// سلسلة بدائل ذكية: لو مزود جاب رابط وفشل تحميله بـ 403، بتجرب المزود اللي بعده تلقائياً
+async function resolveAndDeliver(url, options, deliverFn) {
+  const { platform, chain } = getProviderChain(url, options);
   const errors = [];
 
   for (const provider of chain) {
     try {
       const result = await provider.fn();
-      if (result && result.videoUrl) {
-        return { ...result, platform, usedProvider: provider.name };
+      if (!result || !result.candidates || result.candidates.length === 0) {
+        throw new Error('No candidate URLs returned');
       }
+      await deliverFn({ ...result, platform, usedProvider: provider.name });
+      return { platform, usedProvider: provider.name };
     } catch (err) {
       errors.push(`${provider.name}: ${err.message}`);
     }
   }
 
-  throw new Error(errors.join(' | '));
+  const finalErr = new Error(errors.join(' | '));
+  finalErr.platform = platform;
+  throw finalErr;
 }
 
-module.exports = { resolveVideo };
+module.exports = { detectPlatform, resolveAndDeliver };
